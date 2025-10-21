@@ -11,7 +11,7 @@
  * V1: Initial version of dewenni.
  * V2: Added min/max times for timers.
  */
-const int CFG_VERSION = 2;
+const int CFG_VERSION = 3;
 
 char filename[24] = {"/config.json"};
 bool setupMode;
@@ -28,6 +28,7 @@ const unsigned char key[16] = {0x6d, 0x79, 0x5f, 0x73, 0x65, 0x63, 0x75, 0x72, 0
 void checkGPIO();
 void configInitValue();
 void configFinalCheck();
+static bool hasConfiguredWiFiNetworks();
 
 /**
  * *******************************************************************
@@ -271,12 +272,24 @@ void configSaveToFile() {
   doc["lang"] = (config.lang);
 
   doc["wifi"]["enable"] = config.wifi.enable;
-  doc["wifi"]["ssid"] = config.wifi.ssid;
 
-  if (EspStrUtil::encryptPassword(config.wifi.password, key, encrypted, sizeof(encrypted))) {
-    doc["wifi"]["password"] = encrypted;
-  } else {
-    ESP_LOGE(TAG, "error encrypting WiFi Password");
+  JsonArray wifiNetworks = doc["wifi"]["networks"].to<JsonArray>();
+  for (uint8_t i = 0; i < WIFI_MAX_NETWORKS; ++i) {
+    if (strlen(config.wifi.networks[i].ssid) == 0) {
+      continue;
+    }
+    JsonObject network = wifiNetworks.add<JsonObject>();
+    network["ssid"] = config.wifi.networks[i].ssid;
+    if (strlen(config.wifi.networks[i].password) > 0) {
+      if (EspStrUtil::encryptPassword(config.wifi.networks[i].password, key, encrypted, sizeof(encrypted))) {
+        network["password"] = encrypted;
+      } else {
+        ESP_LOGE(TAG, "error encrypting WiFi Password for network %u", i);
+        network["password"] = "";
+      }
+    } else {
+      network["password"] = "";
+    }
   }
 
   doc["wifi"]["hostname"] = config.wifi.hostname;
@@ -463,16 +476,52 @@ void configLoadFromFile() {
     config.lang = doc["lang"];
 
     config.wifi.enable = doc["wifi"]["enable"];
-    EspStrUtil::readJSONstring(config.wifi.ssid, sizeof(config.wifi.ssid), doc["wifi"]["ssid"]);
 
-    if (config.version == 0) {
-      EspStrUtil::readJSONstring(config.wifi.password, sizeof(config.wifi.password), doc["wifi"]["password"]);
+    for (uint8_t i = 0; i < WIFI_MAX_NETWORKS; ++i) {
+      config.wifi.networks[i].ssid[0] = '\0';
+      config.wifi.networks[i].password[0] = '\0';
+    }
+
+    JsonArray wifiNetworks = doc["wifi"]["networks"].as<JsonArray>();
+    if (!wifiNetworks.isNull()) {
+      uint8_t idx = 0;
+      for (JsonVariant networkVariant : wifiNetworks) {
+        if (!networkVariant.is<JsonObject>()) {
+          continue;
+        }
+        if (idx >= WIFI_MAX_NETWORKS) {
+          ESP_LOGW(TAG, "WiFi network list truncated to %u entries", WIFI_MAX_NETWORKS);
+          break;
+        }
+        JsonObject network = networkVariant.as<JsonObject>();
+        EspStrUtil::readJSONstring(config.wifi.networks[idx].ssid, sizeof(config.wifi.networks[idx].ssid), network["ssid"]);
+
+        if (config.version == 0) {
+          EspStrUtil::readJSONstring(config.wifi.networks[idx].password, sizeof(config.wifi.networks[idx].password), network["password"]);
+        } else {
+          EspStrUtil::readJSONstring(encrypted, sizeof(encrypted), network["password"]);
+          if (strlen(encrypted) == 0) {
+            config.wifi.networks[idx].password[0] = '\0';
+          } else if (!EspStrUtil::decryptPassword(encrypted, key, config.wifi.networks[idx].password, sizeof(config.wifi.networks[idx].password))) {
+            ESP_LOGE(TAG, "error decrypting WiFi password for network %u", idx);
+            config.wifi.networks[idx].password[0] = '\0';
+          }
+        }
+        idx++;
+      }
     } else {
-      EspStrUtil::readJSONstring(encrypted, sizeof(encrypted), doc["wifi"]["password"]);
-      if (EspStrUtil::decryptPassword(encrypted, key, config.wifi.password, sizeof(config.wifi.password))) {
-        // ESP_LOGD(TAG, "decrypted WiFi password: %s", config.wifi.password);
+      EspStrUtil::readJSONstring(config.wifi.networks[0].ssid, sizeof(config.wifi.networks[0].ssid), doc["wifi"]["ssid"]);
+
+      if (config.version == 0) {
+        EspStrUtil::readJSONstring(config.wifi.networks[0].password, sizeof(config.wifi.networks[0].password), doc["wifi"]["password"]);
       } else {
-        ESP_LOGE(TAG, "error decrypting WiFi password");
+        EspStrUtil::readJSONstring(encrypted, sizeof(encrypted), doc["wifi"]["password"]);
+        if (strlen(encrypted) == 0) {
+          config.wifi.networks[0].password[0] = '\0';
+        } else if (!EspStrUtil::decryptPassword(encrypted, key, config.wifi.networks[0].password, sizeof(config.wifi.networks[0].password))) {
+          ESP_LOGE(TAG, "error decrypting WiFi password");
+          config.wifi.networks[0].password[0] = '\0';
+        }
       }
     }
 
@@ -621,10 +670,19 @@ void configLoadFromFile() {
   }
 }
 
+static bool hasConfiguredWiFiNetworks() {
+  for (uint8_t i = 0; i < WIFI_MAX_NETWORKS; ++i) {
+    if (strlen(config.wifi.networks[i].ssid) > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void configFinalCheck() {
 
   // check network settings
-  if (strlen(config.wifi.ssid) == 0 && config.wifi.enable) {
+  if (!hasConfiguredWiFiNetworks() && config.wifi.enable) {
     // no valid wifi setting => start AP-Mode
     ESP_LOGW(TAG, "SETUP-MODE-REASON: no valid wifi SSID set");
     setupMode = true;

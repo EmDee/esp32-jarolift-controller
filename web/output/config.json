@@ -3,8 +3,10 @@
     "wifi":
     {
         "enable":true,
-        "ssid":"mySSID",
-        "password":"abcdefghijkl",
+        "networks":[
+            {"ssid":"mySSID","password":"abcdefghijkl"},
+            {"ssid":"backupSSID","password":"fallbackpass"}
+        ],
         "hostname":"ESP32-Jarolift",
         "static_ip":false,
         "ipaddress":"",

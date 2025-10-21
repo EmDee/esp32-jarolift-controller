@@ -46,6 +46,21 @@ void webCallback(const char *elementId, const char *value) {
   // ------------------------------------------------------------------
 
   // WiFi
+  if (strncmp(elementId, "cfg_wifi_networks_", 18) == 0) {
+    const char *indexPtr = elementId + 18;
+    char *fieldPtr = nullptr;
+    unsigned long netIndex = strtoul(indexPtr, &fieldPtr, 10);
+    if (fieldPtr != nullptr && *fieldPtr == '_' && netIndex < WIFI_MAX_NETWORKS) {
+      const char *field = fieldPtr + 1;
+      if (strcmp(field, "ssid") == 0) {
+        snprintf(config.wifi.networks[netIndex].ssid, sizeof(config.wifi.networks[netIndex].ssid), "%s", value);
+      } else if (strcmp(field, "password") == 0) {
+        snprintf(config.wifi.networks[netIndex].password, sizeof(config.wifi.networks[netIndex].password), "%s", value);
+      }
+    }
+    return;
+  }
+
   if (strcmp(elementId, "cfg_wifi_enable") == 0) {
     config.wifi.enable = EspStrUtil::stringToBool(value);
   }
@@ -53,10 +68,10 @@ void webCallback(const char *elementId, const char *value) {
     snprintf(config.wifi.hostname, sizeof(config.wifi.hostname), value);
   }
   if (strcmp(elementId, "cfg_wifi_ssid") == 0) {
-    snprintf(config.wifi.ssid, sizeof(config.wifi.ssid), value);
+    snprintf(config.wifi.networks[0].ssid, sizeof(config.wifi.networks[0].ssid), "%s", value);
   }
   if (strcmp(elementId, "cfg_wifi_password") == 0) {
-    snprintf(config.wifi.password, sizeof(config.wifi.password), value);
+    snprintf(config.wifi.networks[0].password, sizeof(config.wifi.networks[0].password), "%s", value);
   }
   if (strcmp(elementId, "cfg_wifi_static_ip") == 0) {
     config.wifi.static_ip = EspStrUtil::stringToBool(value);

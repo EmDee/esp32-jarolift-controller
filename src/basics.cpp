@@ -24,7 +24,15 @@ s_espInfo espInfo;
 
 static muTimer wifiReconnectTimer = muTimer(); // timer for reconnect delay
 static int wifi_retry = 0;
+static uint8_t wifiAttemptCursor = 0;
+static bool wifiScanAttempted = false;
 static const char *TAG = "SETUP"; // LOG TAG
+
+static void resetWifiAttemptState();
+static uint8_t getConfiguredWiFiNetworkCount();
+static int getConfiguredWiFiNetworkIndexByOrder(uint8_t order);
+static int selectBestConfiguredNetworkByScan();
+static void connectToWiFiNetwork(int index);
 
 /**
  * *******************************************************************
@@ -59,6 +67,8 @@ void onWiFiStationConnected(WiFiEvent_t event, WiFiEventInfo_t info) {
  * *******************************************************************/
 void onWiFiStationDisconnected(WiFiEvent_t event, WiFiEventInfo_t info) {
   wifi.connected = false;
+  wifi.currentNetworkIndex = -1;
+  wifi.ssid[0] = '\0';
   ESP_LOGI(TAG, "WiFi-Disconnected");
 }
 
@@ -73,6 +83,109 @@ void onWiFiGotIP(WiFiEvent_t event, WiFiEventInfo_t info) {
   snprintf(wifi.ipAddress, sizeof(wifi.ipAddress), "%s", WiFi.localIP().toString().c_str());
   ESP_LOGI(TAG, "IP address: %s", wifi.ipAddress);
   wifi.connected = true;
+  String connectedSsid = WiFi.SSID();
+  snprintf(wifi.ssid, sizeof(wifi.ssid), "%s", connectedSsid.c_str());
+  wifi.currentNetworkIndex = -1;
+  for (uint8_t i = 0; i < WIFI_MAX_NETWORKS; ++i) {
+    if (strlen(config.wifi.networks[i].ssid) == 0) {
+      continue;
+    }
+    if (connectedSsid == config.wifi.networks[i].ssid) {
+      wifi.currentNetworkIndex = i;
+      break;
+    }
+  }
+  resetWifiAttemptState();
+}
+
+static void resetWifiAttemptState() {
+  wifiAttemptCursor = 0;
+  wifiScanAttempted = false;
+}
+
+static uint8_t getConfiguredWiFiNetworkCount() {
+  uint8_t count = 0;
+  for (uint8_t i = 0; i < WIFI_MAX_NETWORKS; ++i) {
+    if (strlen(config.wifi.networks[i].ssid) > 0) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+static int getConfiguredWiFiNetworkIndexByOrder(uint8_t order) {
+  uint8_t count = 0;
+  for (uint8_t i = 0; i < WIFI_MAX_NETWORKS; ++i) {
+    if (strlen(config.wifi.networks[i].ssid) == 0) {
+      continue;
+    }
+    if (count == order) {
+      return i;
+    }
+    ++count;
+  }
+  return -1;
+}
+
+static int selectBestConfiguredNetworkByScan() {
+  if (wifiScanAttempted) {
+    return -1;
+  }
+  wifiScanAttempted = true;
+
+  int foundNetworks = WiFi.scanNetworks(/*async=*/false, /*hidden=*/true);
+  if (foundNetworks <= 0) {
+    ESP_LOGW(TAG, "WiFi scan did not find any networks");
+    WiFi.scanDelete();
+    return -1;
+  }
+
+  int bestIndex = -1;
+  int bestRssi = -1000;
+  for (int i = 0; i < foundNetworks; ++i) {
+    String scannedSsid = WiFi.SSID(i);
+    int rssi = WiFi.RSSI(i);
+    for (uint8_t cfgIndex = 0; cfgIndex < WIFI_MAX_NETWORKS; ++cfgIndex) {
+      if (strlen(config.wifi.networks[cfgIndex].ssid) == 0) {
+        continue;
+      }
+      if (scannedSsid == config.wifi.networks[cfgIndex].ssid) {
+        if (bestIndex == -1 || rssi > bestRssi) {
+          bestIndex = cfgIndex;
+          bestRssi = rssi;
+        }
+      }
+    }
+  }
+  WiFi.scanDelete();
+
+  if (bestIndex >= 0) {
+    ESP_LOGI(TAG, "WiFi scan selected network %s (%d dBm)", config.wifi.networks[bestIndex].ssid, bestRssi);
+  }
+
+  return bestIndex;
+}
+
+static void connectToWiFiNetwork(int index) {
+  if (index < 0 || index >= WIFI_MAX_NETWORKS) {
+    ESP_LOGW(TAG, "Invalid WiFi network index %d", index);
+    return;
+  }
+
+  const auto &network = config.wifi.networks[index];
+  if (strlen(network.ssid) == 0) {
+    ESP_LOGW(TAG, "Skipping empty WiFi network slot %d", index);
+    return;
+  }
+
+  wifi.currentNetworkIndex = index;
+  snprintf(wifi.ssid, sizeof(wifi.ssid), "%s", network.ssid);
+  wifi.connected = false;
+
+  ESP_LOGI(TAG, "WiFi Mode STA - Trying connect to: %s", network.ssid);
+  WiFi.begin(network.ssid, network.password);
+  WiFi.hostname(config.wifi.hostname);
+  MDNS.begin(config.wifi.hostname);
 }
 
 /**
@@ -87,22 +200,55 @@ void checkWiFi() {
   if (wifiReconnectTimer.delayOnTrigger((!wifi.connected && !eth.connected), WIFI_RECONNECT)) {
     wifiReconnectTimer.delayReset();
 
-    if (wifi_retry < 5) {
-      wifi_retry++;
-      WiFi.mode(WIFI_STA);
-      WiFi.begin(config.wifi.ssid, config.wifi.password);
-      WiFi.hostname(config.wifi.hostname);
-      MDNS.begin(config.wifi.hostname);
-      ESP_LOGI(TAG, "WiFi Mode STA - Trying connect to: %s", config.wifi.ssid);
-      ESP_LOGI(TAG, "WiFi connection - attempt: %i/5", wifi_retry);
-    } else {
-      ESP_LOGW(TAG, "Wifi connection not possible, esp rebooting...");
+    if (!config.wifi.enable) {
+      ESP_LOGW(TAG, "WiFi reconnect requested but WiFi is disabled");
+      return;
+    }
+
+    uint8_t networkCount = getConfiguredWiFiNetworkCount();
+    if (networkCount == 0) {
+      ESP_LOGW(TAG, "WiFi reconnect requested but no networks are configured");
+      return;
+    }
+
+    if (wifi_retry == 0) {
+      resetWifiAttemptState();
+    }
+
+    int maxAttempts = networkCount * 3;
+    if (maxAttempts < 5) {
+      maxAttempts = 5;
+    }
+
+    if (wifi_retry >= maxAttempts) {
+      ESP_LOGW(TAG, "Wifi connection not possible after %i attempts, esp rebooting...", wifi_retry);
       EspSysUtil::RestartReason::saveLocal("no wifi connection");
       yield();
       delay(1000);
       yield();
       ESP.restart();
+      return;
     }
+
+    WiFi.mode(WIFI_STA);
+
+    int targetIndex = selectBestConfiguredNetworkByScan();
+    if (targetIndex < 0) {
+      int sequentialIndex = getConfiguredWiFiNetworkIndexByOrder(wifiAttemptCursor % networkCount);
+      if (sequentialIndex >= 0) {
+        targetIndex = sequentialIndex;
+        wifiAttemptCursor = (wifiAttemptCursor + 1) % networkCount;
+      }
+    }
+
+    if (targetIndex < 0) {
+      ESP_LOGW(TAG, "No valid WiFi network found to attempt connection");
+      return;
+    }
+
+    wifi_retry++;
+    connectToWiFiNetwork(targetIndex);
+    ESP_LOGI(TAG, "WiFi connection - attempt: %i/%i", wifi_retry, maxAttempts);
   }
 }
 
@@ -133,10 +279,33 @@ void setupWiFi() {
     // connect to configured wifi AP
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
-    WiFi.begin(config.wifi.ssid, config.wifi.password);
-    WiFi.hostname(config.wifi.hostname);
-    MDNS.begin(config.wifi.hostname);
-    ESP_LOGI(TAG, "WiFi Mode STA - Trying connect to: %s", config.wifi.ssid);
+    resetWifiAttemptState();
+
+    uint8_t networkCount = getConfiguredWiFiNetworkCount();
+    if (networkCount == 0) {
+      ESP_LOGW(TAG, "WiFi enabled but no networks configured, starting setup access point");
+      setupMode = true;
+      WiFi.mode(WIFI_AP);
+      WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
+      WiFi.softAP("ESP32-Jarolift");
+      return;
+    }
+
+    int targetIndex = selectBestConfiguredNetworkByScan();
+    if (targetIndex < 0) {
+      targetIndex = getConfiguredWiFiNetworkIndexByOrder(0);
+    }
+
+    if (targetIndex < 0) {
+      ESP_LOGW(TAG, "Failed to determine WiFi network, starting setup access point");
+      setupMode = true;
+      WiFi.mode(WIFI_AP);
+      WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
+      WiFi.softAP("ESP32-Jarolift");
+      return;
+    }
+
+    connectToWiFiNetwork(targetIndex);
   }
 }
 

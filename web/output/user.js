@@ -218,6 +218,22 @@ const user_translations = {
     de: "Fernbedienungen",
     en: "Remotes",
   },
+  log_mode_1: {
+    de: "Fehler",
+    en: "Errors",
+  },
+  log_mode_2: {
+    de: "Warnungen",
+    en: "Warnings",
+  },
+  log_mode_3: {
+    de: "Informationen",
+    en: "Info",
+  },
+  log_mode_4: {
+    de: "Debug",
+    en: "Debug",
+  },
   service: {
     de: "Service",
     en: "Service",

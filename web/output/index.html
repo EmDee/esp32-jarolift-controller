@@ -2099,13 +2099,70 @@
               <br />
               <label for="wifi_hostname" data-i18n="hostname"></label>
               <input type="text" id="cfg_wifi_hostname" name="wifi_hostname" />
-              <label for="wifi_ssid" data-i18n="ssid"></label>
-              <input type="text" id="cfg_wifi_ssid" name="wifi_ssid" />
-              <label for="wifi_password">Passwort</label>
-              <input
-                type="password"
-                id="cfg_wifi_password"
-                name="wifi_password" />
+              <div class="wifi-network-list">
+                <div class="wifi-network" data-wifi-network-index="0">
+                  <label for="cfg_wifi_networks_0_ssid">SSID #1</label>
+                  <input
+                    type="text"
+                    id="cfg_wifi_networks_0_ssid"
+                    name="wifi_network_0_ssid" />
+                  <label for="cfg_wifi_networks_0_password">Passwort #1</label>
+                  <input
+                    type="password"
+                    id="cfg_wifi_networks_0_password"
+                    name="wifi_network_0_password" />
+                </div>
+                <div class="wifi-network" data-wifi-network-index="1">
+                  <label for="cfg_wifi_networks_1_ssid">SSID #2</label>
+                  <input
+                    type="text"
+                    id="cfg_wifi_networks_1_ssid"
+                    name="wifi_network_1_ssid" />
+                  <label for="cfg_wifi_networks_1_password">Passwort #2</label>
+                  <input
+                    type="password"
+                    id="cfg_wifi_networks_1_password"
+                    name="wifi_network_1_password" />
+                </div>
+                <div class="wifi-network" data-wifi-network-index="2">
+                  <label for="cfg_wifi_networks_2_ssid">SSID #3</label>
+                  <input
+                    type="text"
+                    id="cfg_wifi_networks_2_ssid"
+                    name="wifi_network_2_ssid" />
+                  <label for="cfg_wifi_networks_2_password">Passwort #3</label>
+                  <input
+                    type="password"
+                    id="cfg_wifi_networks_2_password"
+                    name="wifi_network_2_password" />
+                </div>
+                <div class="wifi-network" data-wifi-network-index="3">
+                  <label for="cfg_wifi_networks_3_ssid">SSID #4</label>
+                  <input
+                    type="text"
+                    id="cfg_wifi_networks_3_ssid"
+                    name="wifi_network_3_ssid" />
+                  <label for="cfg_wifi_networks_3_password">Passwort #4</label>
+                  <input
+                    type="password"
+                    id="cfg_wifi_networks_3_password"
+                    name="wifi_network_3_password" />
+                </div>
+                <div class="wifi-network" data-wifi-network-index="4">
+                  <label for="cfg_wifi_networks_4_ssid">SSID #5</label>
+                  <input
+                    type="text"
+                    id="cfg_wifi_networks_4_ssid"
+                    name="wifi_network_4_ssid" />
+                  <label for="cfg_wifi_networks_4_password">Passwort #5</label>
+                  <input
+                    type="password"
+                    id="cfg_wifi_networks_4_password"
+                    name="wifi_network_4_password" />
+                </div>
+              </div>
+              <input type="hidden" id="cfg_wifi_ssid" name="wifi_ssid" />
+              <input type="hidden" id="cfg_wifi_password" name="wifi_password" />
 
               <div class="section-header">
                 <label for="man_ip_enable" data-i18n="static_ip"></label>

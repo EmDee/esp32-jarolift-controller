@@ -1,10 +1,11 @@
 #pragma once
 #include <message.h>
 #include <stdint.h>
+#include <stddef.h>
 /*-------------------------------------------------------------------------------
 General Configuration
 --------------------------------------------------------------------------------*/
-#define VERSION "v1.9.0" // internal program version
+#define VERSION "v2.0.0" // internal program version
 
 #define WIFI_RECONNECT 30000 // Delay between wifi reconnection tries
 #define MQTT_RECONNECT 10000 // Delay between mqtt reconnection tries
@@ -50,10 +51,16 @@ struct s_cfg_geo {
   float longitude;
 };
 
-struct s_cfg_wifi {
-  bool enable = false;
+static const uint8_t WIFI_MAX_NETWORKS = 5;
+
+struct s_cfg_wifi_network {
   char ssid[128];
   char password[128];
+};
+
+struct s_cfg_wifi {
+  bool enable = false;
+  s_cfg_wifi_network networks[WIFI_MAX_NETWORKS];
   char hostname[128];
   bool static_ip = false;
   char ipaddress[17];

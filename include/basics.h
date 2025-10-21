@@ -27,6 +27,8 @@ struct s_wifi {
   long rssi = 0;
   int signal = 0;
   char ipAddress[20] = {0};
+  int currentNetworkIndex = -1;
+  char ssid[128] = {0};
 };
 extern s_wifi wifi;
 
