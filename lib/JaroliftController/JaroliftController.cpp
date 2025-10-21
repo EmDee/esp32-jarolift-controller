@@ -878,6 +878,7 @@ void JaroliftController::begin() {
   pinMode(gpio_.gdo2, INPUT_PULLUP);
   attachInterrupt(gpio_.gdo2, radioRxMeasureISR, CHANGE);
 
+  enterRx(); // ensure we start listening for remotes immediately after init
   initOK_ = true;
 }
 
